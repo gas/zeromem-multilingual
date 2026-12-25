@@ -116,7 +116,7 @@ impl Server {
                     let note = json!({
                         "note": "zeromem is running on the hash fallback embedder \
                                  (lexical similarity only). Recall quality is lower; \
-                                 build with the fastembed feature for bge-small-en-v1.5."
+                                 build with the fastembed feature for multilingual-e5-small."
                     });
                     if let Some(obj) = value.as_object_mut() {
                         obj.insert("warning".into(), note);

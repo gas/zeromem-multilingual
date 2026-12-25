@@ -1,5 +1,10 @@
 <p align="center"><img src="assets/zeromem-banner.png" alt="zeromem: tokenless memory system for Hermes Agent" width="100%"></p>
 
+> **🌐 Multilingual fork** — defaults to the `intfloat/multilingual-e5-small` embedder
+> (ES/EN + ~100 languages) instead of upstream's English-only `bge-small-en-v1.5`.
+> Current release: **v0.4.4** · Docs: [English](README.md) · [Español](README.es.md) ·
+> Fork of [ptaranat/zeromem](https://github.com/ptaranat/zeromem)
+
 Memory for [Hermes Agent](https://github.com/NousResearch/hermes-agent). Every message stays word for word in one SQLite file on your machine. Storing and searching cost zero tokens, and your model only pays to read what comes back.
 
 zeromem is a Rust implementation of Zero-Mem by Xiao et al. ([paper](https://arxiv.org/abs/2607.29377), [official code](https://github.com/Zero-Mem/Zero-mem)).
@@ -31,6 +36,12 @@ hermes zeromem import --yes
 The provider syncs turns in the background, prefetches evidence before each turn, and gives your agent `zeromem_recall`, `zeromem_stats` and `zeromem_forget_session`. Recall skips the active session since it's already in context, so "last session" means the one before it.
 
 For Spanish or other non-English conversations, set `{"model": "multilingual-e5-small"}` in `~/.hermes/memory/zeromem.json`.
+
+> **Default embedder (this build):** `intfloat/multilingual-e5-small`
+> (384-dim, ES/EN plus ~100 languages), in place of the upstream English-only
+> `bge-small-en-v1.5` — so non-English conversations embed and recall properly.
+> A standalone `zeromem.Embedder` is also exposed for tooling that must produce
+> store-compatible vectors.
 
 ## How it works
 
@@ -96,10 +107,10 @@ What this doesn't show:
 
 ## Other ways to use it
 
-**Python**
+**Python** (this fork's package on PyPI)
 
 ```
-uv add zeromem
+uv add zeromem-multilingual
 ```
 
 ```python
@@ -107,6 +118,17 @@ import zeromem
 m = zeromem.ZeroMem("mem.db")
 m.ingest_turn("s1", "user", "I moved to Jersey City on February 14, 2022.", 1644796800)
 m.query("When did I move?")
+```
+
+Standalone embedder (no store handle) — the same model and normalization the
+store uses, for tooling that must emit compatible vectors (e.g. re-embedding a
+batch after a text cleanup):
+
+```python
+emb = zeromem.Embedder("path/to/model-cache")  # mirrors the core's default embedder
+emb.id()     # e.g. "multilingual-e5-small+prefix"
+emb.dim()    # 384
+emb.embed(["hola", "hello"])  # list of l2-normalized vectors
 ```
 
 **CLI**
@@ -122,8 +144,8 @@ zm --db mem.db stats
 One shared store across every project, in `~/.zeromem` (override with `ZEROMEM_HOME`).
 
 ```
-cargo install --git https://github.com/ptaranat/zeromem zeromem
-claude plugin marketplace add ptaranat/zeromem
+cargo install --git https://github.com/gas/zeromem-multilingual zeromem
+claude plugin marketplace add gas/zeromem-multilingual
 claude plugin install zeromem@zeromem
 ```
 
@@ -145,7 +167,7 @@ just dev         # maturin develop into .venv
 cargo build --release
 ```
 
-The `fastembed` feature (default) pulls onnxruntime and downloads bge-small-en-v1.5 on first use. `--no-default-features` drops both. Opening a store with a different model re-embeds every turn, so switching needs no migration.
+The `fastembed` feature (default) pulls onnxruntime and downloads multilingual-e5-small on first use. `--no-default-features` drops both. Opening a store with a different model re-embeds every turn, so switching needs no migration.
 
 ## Credits
 

@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -64,11 +66,65 @@ _FORGET_SCHEMA = {
 }
 
 
-def _format_evidence(evidence: List[Dict[str, Any]]) -> str:
+# Group-chat user turns carry an injected "Historical room context" block:
+# stale background at ingest time, 10-20k chars per turn. Drop it before
+# archiving so recall can't replay room transcripts verbatim.
+_ROOM_CONTEXT_RE = re.compile(
+    r"\n+Historical room context from other threads[^\n]*\n"
+    r".*?(?=\nNew messages in the room|\nRules for this room|\Z)",
+    re.DOTALL,
+)
+
+
+def _strip_room_context(text: str) -> str:
+    if "Historical room context" not in text:
+        return text
+    return _ROOM_CONTEXT_RE.sub("\n", text)
+
+
+# Harness plumbing the host injects around real conversation. Stripped before
+# ingest so it can't seed the entity graph / BM25 or get recalled verbatim.
+# Conservative by design: strip known boilerplate, keep the real message. A
+# turn that is nothing but a drop-marker is dropped wholesale.
+_MEMORY_CONTEXT_RE = re.compile(r"<memory-context>.*?</memory-context>\s*", re.DOTALL)
+_CONTEXT_WARNINGS_RE = re.compile(r"\n*-{3,}\s*Context Warnings\s*-{3,}.*\Z", re.DOTALL)
+_GROUP_HEADER_RE = re.compile(r"^\[Group chat:[^\n]*\][^\n]*\n", re.MULTILINE)
+_ROOM_RULES_RE = re.compile(r"\n+Rules for this room:.*\Z", re.DOTALL)
+# Turns that are entirely harness telemetry, not conversation -> drop.
+_DROP_TURN_RE = re.compile(
+    r"^\[System note:|^\[ASYNC DELEGATION"
+    r"|^\[IMPORTANT:\s*(?:\d+\s+background processes?|Background process\b)"
+)
+
+
+def _clean_turn(text: str) -> str:
+    """Strip harness plumbing from a turn; return '' to drop the turn."""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    if _DROP_TURN_RE.match(t):
+        logger.debug("zeromem: dropping harness turn: %.60s", t)
+        return ""
+    t = _MEMORY_CONTEXT_RE.sub("", t)
+    t = _CONTEXT_WARNINGS_RE.sub("", t)
+    t = _GROUP_HEADER_RE.sub("", t)
+    t = _ROOM_RULES_RE.sub("", t)
+    t = t.strip()
+    if not t:
+        logger.debug("zeromem: dropping turn emptied by harness-strip: %.60s", text)
+        return ""
+    return t
+
+
+def _format_evidence(evidence: List[Dict[str, Any]], max_items: int = 5,
+                     max_chars_per_item: int = 1500) -> str:
     lines = []
-    for e in evidence:
+    for e in evidence[:max_items]:
         tag = time.strftime("%Y-%m-%d", time.gmtime(e["ts"])) if e.get("ts") else "?"
-        lines.append(f"- [{e['session_id']} #{e['session_turn']} {e['speaker']} {tag}] {e['text']}")
+        text = e["text"]
+        if max_chars_per_item and len(text) > max_chars_per_item:
+            text = text[:max_chars_per_item] + f" … [truncado de {len(e['text'])}c]"
+        lines.append(f"- [{e['session_id']} #{e['session_turn']} {e['speaker']} {tag}] {text}")
     return "\n".join(lines)
 
 
@@ -113,6 +169,10 @@ class ZeroMemProvider(MemoryProvider):
         self._writes: "queue.Queue[Optional[tuple]]" = queue.Queue()
         self._writer: Optional[threading.Thread] = None
         self._lock = threading.Lock()
+        # P2 — lexical relevance gate (opt-in, see _init_gate)
+        self._db_path = ""
+        self._gate: Any = None
+        self._gate_lock = threading.Lock()
 
     @property
     def name(self) -> str:
@@ -132,6 +192,8 @@ class ZeroMemProvider(MemoryProvider):
 
         self._config = _load_config(hermes_home)
         self._mem = _open_store(hermes_home, self._config)
+        if self._config.get("gate_enabled"):
+            self._init_gate(hermes_home)
         if not self._read_only:
             self._writer = threading.Thread(target=self._drain_writes, daemon=True, name="zeromem-writer")
             self._writer.start()
@@ -172,6 +234,111 @@ class ZeroMemProvider(MemoryProvider):
 
         threading.Thread(target=work, daemon=True, name="zeromem-prefetch").start()
 
+    def _init_gate(self, hermes_home: Path) -> None:
+        """P2 — carga el gate léxico (opt-in). Degrada a off si algo falla:
+        el gate nunca debe romper el recall."""
+        try:
+            import importlib.util
+            # repo root = parents[2] de hermes/zeromem/__init__.py (resolve()
+            # sigue el symlink de ~/.hermes/plugins/zeromem)
+            core = Path(__file__).resolve().parents[2] / "scripts" / "gate" / "gate_core.py"
+            spec = importlib.util.spec_from_file_location("zeromem_gate_core", core)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"cannot load gate core from {core}")
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["zeromem_gate_core"] = mod  # @dataclass lo necesita
+            spec.loader.exec_module(mod)
+            sidecar = self._config.get("gate_db") or str(
+                Path(self._db_path).parent / "zeromem-gate.db")
+            glossary = self._config.get("gate_glossary") or str(
+                hermes_home / "memory" / "zeromem-gate" / "glossary.json")
+            self._gate = mod.GateIndex(
+                sidecar, glossary,
+                max_class=bool(self._config.get("gate_max_class", True)),
+                promote_df_max=int(self._config.get("gate_promote_df_max",
+                                                    mod.PROMOTE_DF_MAX)),
+            )
+            self._gate.sync_glossary()
+            logger.info(
+                "zeromem: lexical gate enabled (sidecar=%s, threshold=%s, "
+                "escape=%s, max_class=%s, promote_df_max=%s)",
+                sidecar, self._config.get("gate_threshold", 0.5),
+                self._config.get("gate_escape_score", 0.85),
+                self._gate._max_class, self._gate._promote_df_max)
+        except Exception:
+            logger.exception("zeromem: gate init failed; continuing without the gate")
+            self._gate = None
+
+    def _apply_gate(self, evidence: List[Dict[str, Any]], query: str) -> List[Dict[str, Any]]:
+        """P2 — gate léxico entre el floor vectorial y el formateo.
+
+        Un candidato pasa si su score de gate >= `gate_threshold` (0.5) O su
+        score vectorial >= `gate_escape_score` (0.85, escape suave para no
+        sobre-bloquear un match fuerte). Ante cualquier fallo, la evidencia
+        pasa intacta: el gate no puede romper el recall.
+        P4 — además deja telemetría (gate-log.jsonl) para re-visar la
+        efectividad con tráfico real.
+        """
+        try:
+            thr = float(self._config.get("gate_threshold", 0.5))
+            esc = float(self._config.get("gate_escape_score", 0.85))
+            with self._gate_lock:
+                self._gate.sync_from(self._db_path)
+                tids = [f"{e['session_id']}#{e['session_turn']}" for e in evidence]
+                explained = self._gate.explain_candidates(query, tids)
+            kept: List[Dict[str, Any]] = []
+            records: List[Dict[str, Any]] = []
+            for e in evidence:
+                tid = f"{e['session_id']}#{e['session_turn']}"
+                gs, anchors = explained.get(tid, (0.0, []))
+                vec = float(e.get("score", 0.0))
+                passed = gs >= thr or vec >= esc
+                if passed:
+                    kept.append(e)
+                records.append({
+                    "tid": tid,
+                    "vec": round(vec, 3),
+                    "gate": round(gs, 3),
+                    "pass": passed,
+                    "anchors": [{"f": a[0], "w": round(a[4], 3), "df": a[3]}
+                                for a in anchors],
+                })
+            self._gate_log(query, records)
+            if len(kept) < len(evidence):
+                logger.info("zeromem: gate cut %d/%d candidates",
+                            len(evidence) - len(kept), len(evidence))
+            return kept
+        except Exception:
+            logger.exception("zeromem: gate failed; passing evidence through")
+            return evidence
+
+    def _gate_log(self, query: str, records: List[Dict[str, Any]]) -> None:
+        """P4 — telemetría del gate: una línea JSONL por recall.
+
+        `gate-log.jsonl` (dir del sidecar, fuera del repo: contiene texto de
+        las queries). Para re-visar la efectividad con tráfico real: cada
+        línea lleva el query (recortado), la sesión de origen y por candidata
+        el score vectorial, el de gate, sus ánclas y si pasó. Nunca rompe el
+        recall (cualquier fallo se traga). Desactivable: `gate_log: false`.
+        """
+        try:
+            if not self._config.get("gate_log", True):
+                return
+            path = Path(self._config.get("gate_log_path")
+                        or Path.home() / ".hermes" / "memory" / "zeromem-gate" / "gate-log.jsonl")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            import datetime as _dt
+            rec = {
+                "ts": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "session": self._session_id or "",
+                "query": (query or "").replace("\n", " ")[:400],
+                "cands": records,
+            }
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except Exception:
+            logger.exception("zeromem: gate log failed; continuing")
+
     def _recall_block(self, query: str) -> str:
         if not self._mem or not query or not query.strip():
             return ""
@@ -183,18 +350,42 @@ class ZeroMemProvider(MemoryProvider):
             logger.exception("zeromem: query failed")
             return ""
         evidence = result.get("evidence", [])
+        # Relevance floor. Fused scores are per-query min-max (fuse.rs), so a
+        # weak query still ranks its best-of-garbage high; this drops the weak
+        # tail so the auto-inject only fires on clear matches. 0 disables.
+        floor = float(self._config.get("recall_min_score", 0.6))
+        if floor > 0:
+            evidence = [e for e in evidence if float(e.get("score", 0.0)) >= floor]
         if not evidence:
             return ""
-        return "Recalled from past sessions (verbatim, with provenance):\n" + _format_evidence(evidence)
+        # P2 — lexical gate: the floor can't separate near-misses (same score
+        # band as real hits); shared surface forms can. Opt-in.
+        if self._gate is not None:
+            evidence = self._apply_gate(evidence, query)
+            if not evidence:
+                if self._config.get("gate_no_evidence"):
+                    return ("No prior evidence for this query: the lexical gate "
+                            "filtered all vector candidates as off-topic.")
+                return ""
+        return (
+            "Recalled from past sessions (verbatim, with provenance):\n"
+            + _format_evidence(
+                evidence,
+                max_items=self._config.get("recall_max_items", 3),
+                max_chars_per_item=self._config.get("recall_max_chars_per_item", 1500),
+            )
+        )
 
     def sync_turn(self, user_content: str, assistant_content: str, *, session_id: str = "", messages=None) -> None:
         if self._read_only or not self._mem:
             return
         sid = session_id or self._session_id
-        if user_content and user_content.strip():
-            self._writes.put((sid, "user", user_content))
-        if assistant_content and assistant_content.strip():
-            self._writes.put((sid, "assistant", assistant_content))
+        user_clean = _clean_turn(_strip_room_context(user_content)) if user_content else ""
+        if user_clean:
+            self._writes.put((sid, "user", user_clean))
+        asst_clean = _clean_turn(assistant_content) if assistant_content else ""
+        if asst_clean:
+            self._writes.put((sid, "assistant", asst_clean))
 
     def get_tool_schemas(self) -> List[Dict[str, Any]]:
         schemas = [_RECALL_SCHEMA, _STATS_SCHEMA]
@@ -209,6 +400,12 @@ class ZeroMemProvider(MemoryProvider):
             if tool_name == "zeromem_recall":
                 with self._lock:
                     result = self._mem.query(args["query"], args.get("top_k"), self._session_id or None)
+                # bounded replay: a 12k verbatim turn in a tool result is the same
+                # context bloat as an oversized prefetch
+                result["evidence"] = [
+                    {**e, "text": e["text"][:6000] + f" … [truncado de {len(e['text'])}c]" if len(e["text"]) > 6000 else e["text"]}
+                    for e in result.get("evidence", [])
+                ]
                 return json.dumps(result)
             if tool_name == "zeromem_stats":
                 with self._lock:
@@ -248,9 +445,27 @@ class ZeroMemProvider(MemoryProvider):
             {"key": "db_path", "description": "SQLite database path (default: HERMES_HOME/memory/zeromem.db)"},
             {"key": "use_model", "description": "Use the ONNX embedder; false falls back to hashing",
              "type": "boolean", "default": True},
-            {"key": "model", "description": "Dense embedder: bge-small-en-v1.5 (English) or multilingual-e5-small. "
-             "Changing it re-embeds the store on next start",
-             "default": "bge-small-en-v1.5"},
+            {"key": "model", "description": "Dense embedder: multilingual-e5-small (default, ES/EN + ~100 languages) "
+             "or bge-small-en-v1.5 (English). Changing it re-embeds the store on next start",
+             "default": "multilingual-e5-small"},
+            {"key": "recall_min_score", "description": "Min fused score for auto-injected recall; below this nothing is injected (0 disables)",
+             "type": "number", "default": 0.6},
+            {"key": "recall_max_items", "description": "Max auto-injected recall items",
+             "type": "integer", "default": 3},
+            {"key": "gate_enabled", "description": "Enable the lexical relevance gate on recall (opt-in)",
+             "type": "boolean", "default": False},
+            {"key": "gate_threshold", "description": "Min lexical gate score for a candidate to pass",
+             "type": "number", "default": 0.5},
+            {"key": "gate_escape_score", "description": "Vector score that bypasses the gate (soft escape)",
+             "type": "number", "default": 0.85},
+            {"key": "gate_max_class", "description": "P3: use the max class between query and trace form (case-insensitive anchoring)",
+             "type": "boolean", "default": True},
+            {"key": "gate_promote_df_max", "description": "P3: max df for case promotion of rare forms",
+             "type": "integer", "default": 10},
+            {"key": "gate_log", "description": "P4: append per-recall gate telemetry to gate-log.jsonl (for later effectiveness review)",
+             "type": "boolean", "default": True},
+            {"key": "gate_log_path", "description": "P4: telemetry file path (default: HERMES_HOME/memory/zeromem-gate/gate-log.jsonl)",
+             "type": "string"},
         ]
 
     def save_config(self, values: Dict[str, Any], hermes_home: str) -> None:

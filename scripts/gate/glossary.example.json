@@ -1,0 +1,7 @@
+{
+  "_doc": "PLANTILLA del glosario del gate (sin datos personales). Copia este fichero a ~/.hermes/memory/zeromem-gate-glossary.json (fuera del repo, gitignored) y añade tus alias: alias (lowercase) -> canonical (lowercase). El backfill lo carga en la tabla glossary del sidecar.",
+  "glossary": {
+    "ejemplo-proyecto": ["ejemplo-proyecto", "ejemplo proyecto"],
+    "ejemplo-modelo": ["ejemplo-modelo", "ejemplo"]
+  }
+}

@@ -105,10 +105,14 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 
 /// Dense models a store can embed with. `id` is the tag stored with each
 /// vector, so it must never change for an existing model.
+///
+/// This fork's default is [`DenseModel::MultilingualE5Small`] (upstream
+/// defaults to `BgeSmallEnV15`), so non-English conversations embed and
+/// recall properly out of the box.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DenseModel {
-    #[default]
     BgeSmallEnV15,
+    #[default]
     MultilingualE5Small,
 }
 
@@ -240,7 +244,7 @@ mod tests {
         for m in DenseModel::ALL {
             assert_eq!(m.name().parse::<DenseModel>().unwrap(), m);
         }
-        assert_eq!(DenseModel::default().id(), "bge-small-en-v1.5");
+        assert_eq!(DenseModel::default().id(), "multilingual-e5-small+prefix");
         let err = "e5".parse::<DenseModel>().unwrap_err().to_string();
         assert!(err.contains("multilingual-e5-small"), "{err}");
     }

@@ -6,3 +6,6 @@ __pycache__/
 *.whl
 dist/
 .fastembed_cache/
+# glosario del gate con alias personales: solo local (~/.hermes/memory/),
+# la plantilla sin datos es scripts/gate/glossary.example.json
+glossary.json

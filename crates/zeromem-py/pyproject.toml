@@ -1,20 +1,31 @@
+[project]
+name = "zeromem-multilingual"
+dynamic = ["version"]
+description = "Multilingual fork of zeromem: zero-token local memory with a multilingual embedder (intfloat/multilingual-e5-small) and an opt-in lexical relevance gate. Rust core, single SQLite file."
+readme = "../../README.md"
+license = "MIT"
+authors = [
+    { name = "Panat Taranat", email = "panat@taranat.com" },
+    { name = "gas" },
+]
+requires-python = ">=3.9"
+keywords = ["agents", "memory", "retrieval", "hermes", "multilingual"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: Implementation :: PyPy",
+    "Topic :: Database",
+    "Topic :: Text Processing :: Linguistic",
+]
+
+[project.urls]
+Homepage = "https://github.com/gas/zeromem-multilingual"
+Repository = "https://github.com/gas/zeromem-multilingual"
+
 [build-system]
 requires = ["maturin>=1.7,<2"]
 build-backend = "maturin"
 
-[project]
-name = "zeromem"
-description = "Zero-token memory for LLM agents: provenance-preserving retrieval over raw traces. Rust core, single SQLite file."
-readme = "../../README.md"
-requires-python = ">=3.9"
-license = "MIT"
-authors = [{ name = "Panat Taranat", email = "panat@taranat.com" }]
-keywords = ["agents", "memory", "retrieval", "hermes"]
-classifiers = [
-  "Programming Language :: Python :: 3",
-  "Programming Language :: Rust",
-]
-dynamic = ["version"]
-
-[project.urls]
-Repository = "https://github.com/ptaranat/zeromem"
+[tool.maturin]
+bindings = "pyo3"

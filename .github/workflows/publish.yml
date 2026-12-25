@@ -1,0 +1,61 @@
+# Publish zeromem-multilingual to PyPI on tag (Trusted Publisher, no long-lived tokens).
+#
+# One-time setup (PyPI side):
+#   1. A PyPI account owns the project `zeromem-multilingual` (first upload claims it).
+#   2. PyPI -> project -> Publishing -> Trusted publishing:
+#        Owner:  gas
+#        Repo:   zeromem-multilingual
+#        Workflow: publish.yml
+#
+# Fallback without Trusted Publisher: add `password: ${{ secrets.PYPI_API_TOKEN }}`
+# to the publish step (token stored as a GitHub secret, never in this repo).
+name: publish
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    name: Build wheel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+      - name: Install build tools
+        run: pip install maturin auditwheel
+      - name: Build wheel
+        # RUSTFLAGS remap: no build-machine paths in the .so (panic file:line
+        # strings); CI runner paths are generic anyway, this makes it uniform.
+        env:
+          RUSTFLAGS: "--remap-path-prefix=/home/runner=/build"
+        run: maturin build -m crates/zeromem-py/Cargo.toml --release --compatibility manylinux_2_28
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*.whl
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # required for Trusted Publisher (OIDC)
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+      - name: Verify artifacts
+        run: ls -l
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true

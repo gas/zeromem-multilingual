@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.4.4] - 2026-12-26
+
+Multilingual fork release (base: upstream 0.4.3).
+
+- **Default dense embedder is `intfloat/multilingual-e5-small`** (384 dims):
+  non-English conversations embed and recall out of the box. Upstream keeps
+  `bge-small-en-v1.5` as the default and exposes both models as selectable;
+  this fork flips the default. **Breaking for existing stores:** the vector
+  space changes, so stores embedded with another model re-embed on first open
+  (automatic, no manual step).
+- **Lexical relevance gate (opt-in)** for the Hermes plugin: sidecar
+  `zeromem-gate.db` with a per-store glossary (P0–P1 baseline, backfill,
+  spot-check), rarity cap on HIGH/MED candidates with a `GateIndex` live path
+  (P2), max-class query/trace anchoring plus promotion policy (P3), and live
+  telemetry via `explain_candidates` and `gate-log.jsonl` (P4). The policy and
+  limits are documented in `scripts/gate/README.md`.
+- **Python package `zeromem-multilingual`** on PyPI (upstream publishes
+  `zeromem`): `crates/zeromem-py` gains a `pyproject.toml` (maturin) so the
+  wheel builds reproducibly from CI, and a GitHub Actions workflow
+  (`.github/workflows/publish.yml`) publishes on tag via PyPI Trusted
+  Publisher. Builds remap paths (`RUSTFLAGS`), so published artifacts carry
+  no build-machine paths.
+- `zeromem.Embedder(model_cache_dir)`: standalone access to the core's
+  default embedder (`id()`, `dim()`, `embed(texts)`), so external tooling can
+  produce vectors with the exact model + normalization the store uses,
+  without a store handle.
+- `scripts/strip_room_context_backfill.py`: idempotent backfill that strips
+  legacy room-context blocks from existing turns and re-embeds them, so old
+  stores can be migrated to the current embedder in place.
+
 ## [0.4.3] - 2026-12-12
 
 Dependency security fixes. No behavior changes.
@@ -71,7 +101,6 @@ size).
   Windows. Model downloads use rustls, so the wheels need no system OpenSSL.
 - The Hermes plugin registers through `register(ctx)`, declares the wheel in
   `python_dependencies`, and passes `hermes plugins validate`.
-
 
 ## [0.3.0] - 2026-08-20
 
