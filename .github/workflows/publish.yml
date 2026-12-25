@@ -25,7 +25,7 @@ jobs:
       id-token: write # required for Trusted Publisher (OIDC)
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build wheel inside the manylinux_2_28 container
         # Building on the runner itself links against its newer glibc/libstdc++
         # and auditwheel rejects the wheel; the manylinux base image keeps the
