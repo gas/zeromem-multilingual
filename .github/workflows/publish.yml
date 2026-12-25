@@ -41,8 +41,9 @@ jobs:
               set -e
               curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
               . "$HOME/.cargo/env"
-              pip install --quiet maturin auditwheel || pip install --quiet --break-system-packages maturin auditwheel
-              maturin build -m crates/zeromem-py/Cargo.toml --release --compatibility manylinux_2_28
+              PYBIN=$(ls -d /opt/python/cp3*/bin | sort -V | tail -1)
+              "$PYBIN/pip" install --quiet maturin auditwheel
+              "$PYBIN/python" -m maturin build -m crates/zeromem-py/Cargo.toml --release --compatibility manylinux_2_28
             '
       - uses: actions/upload-artifact@v4
         with:
