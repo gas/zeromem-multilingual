@@ -18,15 +18,20 @@ on:
       - "v*"
 
 jobs:
-  build:
-    name: Build wheel (manylinux_2_28)
+  publish:
+    name: Build & publish to PyPI (manylinux_2_28)
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write # required for Trusted Publisher (OIDC)
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - name: Build wheel inside the manylinux_2_28 container
         # Building on the runner itself links against its newer glibc/libstdc++
         # and auditwheel rejects the wheel; the manylinux base image keeps the
-        # .so within the manylinux_2_28 symbol baseline.
+        # .so within the manylinux_2_28 symbol baseline. Build and publish run
+        # in the same job on purpose: the wheel stays in dist/ and there is no
+        # artifact handoff whose layout we'd have to second-guess.
         env:
           # RUSTFLAGS remap: no build-machine paths in the .so (panic file:line
           # strings); the source is mounted at /src inside the container.
@@ -45,24 +50,8 @@ jobs:
               "$PYBIN/pip" install --quiet maturin auditwheel
               "$PYBIN/python" -m maturin build -m crates/zeromem-py/Cargo.toml --release --compatibility manylinux_2_28 -o dist
             '
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: dist/*.whl
-
-  publish:
-    name: Publish to PyPI
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write # required for Trusted Publisher (OIDC)
-      contents: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
       - name: Verify artifacts
-        run: ls -l
+        run: ls -l dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           skip-existing: true
