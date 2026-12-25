@@ -43,7 +43,7 @@ jobs:
               . "$HOME/.cargo/env"
               PYBIN=$(ls -d /opt/python/cp3*/bin | sort -V | tail -1)
               "$PYBIN/pip" install --quiet maturin auditwheel
-              "$PYBIN/python" -m maturin build -m crates/zeromem-py/Cargo.toml --release --compatibility manylinux_2_28
+              "$PYBIN/python" -m maturin build -m crates/zeromem-py/Cargo.toml --release --compatibility manylinux_2_28 -o dist
             '
       - uses: actions/upload-artifact@v4
         with:
