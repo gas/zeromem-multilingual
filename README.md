@@ -4,6 +4,20 @@
 > (ES/EN + ~100 languages) instead of upstream's English-only `bge-small-en-v1.5`.
 > Current release: **v0.4.4** · Docs: [English](README.md) · [Español](README.es.md) ·
 > Fork of [ptaranat/zeromem](https://github.com/ptaranat/zeromem)
+>
+> **Plus over upstream (0.4.3):**
+> - **Lexical relevance gate (opt-in)** — a sidecar lexical index that cuts
+>   low-relevance prefetch injections before they cost tokens (40-turn A/B:
+>   23 → 8 injected items, 1 relevant hit lost).
+> - **Published as `zeromem-multilingual` on PyPI** — the Hermes plugin
+>   installs its dependency automatically; standalone Python use is one
+>   `uv add zeromem-multilingual` away.
+> - **Standalone `zeromem.Embedder`** — `id()` / `dim()` / `embed()` with the
+>   store's exact model and normalization, for tooling that must emit
+>   compatible vectors without a store handle.
+> - **In-place store migration** — `scripts/strip_room_context_backfill.py`
+>   strips legacy room-context blocks and re-embeds existing stores to the
+>   current embedder, no manual step.
 
 Memory for [Hermes Agent](https://github.com/NousResearch/hermes-agent). Every message stays word for word in one SQLite file on your machine. Storing and searching cost zero tokens, and your model only pays to read what comes back.
 

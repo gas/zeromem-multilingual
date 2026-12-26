@@ -2,6 +2,20 @@
 > (ES/EN + ~100 idiomas) en lugar del `bge-small-en-v1.5` (solo inglés) del upstream.
 > Release actual: **v0.4.4** · Docs: [English](README.md) · [Español](README.es.md) ·
 > Fork de [ptaranat/zeromem](https://github.com/ptaranat/zeromem)
+>
+> **Además del upstream (0.4.3):**
+> - **Gate de relevancia léxica (opt-in)** — un índice léxico sidecar que corta
+>   las inyecciones de prefetch poco relevantes antes de que consuman tokens
+>   (A/B de 40 turnos: 23 → 8 inyecciones, 1 acierto relevante perdido).
+> - **Publicado como `zeromem-multilingual` en PyPI** — el plugin de Hermes
+>   instala la dependencia automáticamente; el uso Python standalone es un
+>   `uv add zeromem-multilingual`.
+> - **`zeromem.Embedder` standalone** — `id()` / `dim()` / `embed()` con el
+>   modelo y la normalización exactos del store, para herramientas que deben
+>   emitir vectores compatibles sin handle del store.
+> - **Migración in situ de stores** — `scripts/strip_room_context_backfill.py`
+>   limpia bloques de room-context legacy y re-embedea stores existentes al
+>   embedder actual, sin pasos manuales.
 
 # zeromem
 
