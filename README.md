@@ -11,11 +11,13 @@ zeromem is a Rust implementation of Zero-Mem by Xiao et al. ([paper](https://arx
 
 ## Install
 
-zeromem is in the [Hermes plugin catalog](https://hermes-agent.nousresearch.com/marketplace/zeromem):
+```
+hermes plugins install gas/zeromem-multilingual/hermes/zeromem
+```
 
-```
-hermes plugins install zeromem
-```
+The full `hermes/zeromem` subdirectory is required: the plugin lives in that
+subdirectory of this repo, not at the root. (The `zeromem` entry in the Hermes
+plugin catalog is the upstream build, not this fork.)
 
 Then in `~/.hermes/config.yaml`:
 

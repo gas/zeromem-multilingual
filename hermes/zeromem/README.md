@@ -5,7 +5,7 @@ Memory for Hermes Agent. Every message stays word for word in one SQLite file on
 ## Setup
 
 ```
-hermes plugins install zeromem
+hermes plugins install gas/zeromem-multilingual/hermes/zeromem
 ```
 
 Then in `~/.hermes/config.yaml`:
