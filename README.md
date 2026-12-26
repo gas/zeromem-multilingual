@@ -37,8 +37,6 @@ hermes zeromem import --yes
 
 The provider syncs turns in the background, prefetches evidence before each turn, and gives your agent `zeromem_recall`, `zeromem_stats` and `zeromem_forget_session`. Recall skips the active session since it's already in context, so "last session" means the one before it.
 
-For Spanish or other non-English conversations, set `{"model": "multilingual-e5-small"}` in `~/.hermes/memory/zeromem.json`.
-
 > **Default embedder (this build):** `intfloat/multilingual-e5-small`
 > (384-dim, ES/EN plus ~100 languages), in place of the upstream English-only
 > `bge-small-en-v1.5` — so non-English conversations embed and recall properly.
